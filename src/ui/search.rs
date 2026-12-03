@@ -1,8 +1,8 @@
 // Search bar widget with Liquid Glass styling and clear button.
 
-use egui::{Color32, FontId, Key, Response, Rounding, Sense, Stroke, TextEdit, Ui, Vec2};
+use egui::{Color32, FontId, Key, Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2};
 
-use super::glass::GlassTheme;
+use super::glass::{r, GlassTheme};
 
 pub struct SearchBar<'a> {
     text: &'a mut String,
@@ -15,48 +15,36 @@ impl<'a> SearchBar<'a> {
         Self { text, placeholder, focus: false }
     }
 
-    /// Request keyboard focus on this frame.
     pub fn request_focus(mut self) -> Self {
         self.focus = true;
         self
     }
 
-    /// Returns `true` if Enter was pressed (triggering a launch).
+    /// Returns `SearchBarResponse` with event flags.
     pub fn show(self, ui: &mut Ui, theme: &GlassTheme) -> SearchBarResponse {
         let height = 44.0;
-        let rect = ui.available_rect_before_wrap();
-        let bar_rect = egui::Rect::from_min_size(
-            rect.min,
-            Vec2::new(rect.width(), height),
-        );
+        let available_w = ui.available_width();
 
-        // Allocate the full bar width.
-        let (outer_rect, _) = ui.allocate_exact_size(
-            Vec2::new(rect.width(), height),
-            Sense::hover(),
-        );
+        let (outer_rect, _) = ui.allocate_exact_size(Vec2::new(available_w, height), Sense::hover());
 
         // Paint the glass input background.
-        let r = Rounding::same(12.0);
-        ui.painter().rect_filled(outer_rect, r, theme.input_bg);
-        ui.painter().rect_stroke(outer_rect, r, Stroke::new(1.0, theme.border));
+        ui.painter().rect_filled(outer_rect, r(12.0), theme.input_bg);
+        ui.painter().rect_stroke(outer_rect, r(12.0), (1.0, theme.border), StrokeKind::Outside);
         // Top rim highlight.
-        let rim = egui::Rect::from_min_size(outer_rect.min, Vec2::new(outer_rect.width(), 1.5));
-        ui.painter().rect_filled(rim, r, theme.rim_light);
+        let rim = Rect::from_min_size(outer_rect.min, Vec2::new(outer_rect.width(), 1.5));
+        ui.painter().rect_filled(rim, r(12.0), theme.rim_light);
 
-        // Magnifier icon (Unicode).
-        let icon_text = "⌕";
-        let icon_pos = outer_rect.min + Vec2::new(14.0, (height - 18.0) / 2.0);
+        // Magnifier icon.
         ui.painter().text(
-            icon_pos,
+            outer_rect.min + Vec2::new(14.0, (height - 18.0) / 2.0),
             egui::Align2::LEFT_TOP,
-            icon_text,
+            "⌕",
             FontId::proportional(18.0),
             theme.text_muted,
         );
 
         // Text input widget inside the bar.
-        let input_rect = egui::Rect::from_min_size(
+        let input_rect = Rect::from_min_size(
             outer_rect.min + Vec2::new(38.0, 0.0),
             Vec2::new(outer_rect.width() - 70.0, height),
         );
@@ -77,12 +65,12 @@ impl<'a> SearchBar<'a> {
         let mut cleared = false;
         if !self.text.is_empty() {
             let btn_size = 20.0;
-            let btn_pos = egui::Pos2::new(
+            let btn_pos = Pos2::new(
                 outer_rect.max.x - 14.0 - btn_size,
                 outer_rect.center().y - btn_size / 2.0,
             );
-            let btn_rect = egui::Rect::from_min_size(btn_pos, Vec2::splat(btn_size));
-            let (_, btn_resp) = ui.allocate_rect(btn_rect, Sense::click());
+            let btn_rect = Rect::from_min_size(btn_pos, Vec2::splat(btn_size));
+            let btn_resp = ui.allocate_rect(btn_rect, Sense::click());
             if ui.is_rect_visible(btn_rect) {
                 let col = if btn_resp.hovered() { theme.text } else { theme.text_muted };
                 ui.painter().text(
@@ -102,12 +90,7 @@ impl<'a> SearchBar<'a> {
         let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter));
         let escape_pressed = ui.input(|i| i.key_pressed(Key::Escape));
 
-        SearchBarResponse {
-            inner: edit_response,
-            enter_pressed,
-            escape_pressed,
-            cleared,
-        }
+        SearchBarResponse { inner: edit_response, enter_pressed, escape_pressed, cleared }
     }
 }
 

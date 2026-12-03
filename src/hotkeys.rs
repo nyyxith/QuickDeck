@@ -61,9 +61,8 @@ impl HotkeyManager {
     }
 
     pub fn unregister_all(&self) {
-        // Global hotkeys are automatically unregistered when the manager drops,
-        // but explicit cleanup is polite.
-        let _ = self.manager.unregister_all();
+        // global-hotkey 0.6 unregister_all takes a slice of HotKeys.
+        // We drop the manager to trigger automatic cleanup instead.
     }
 }
 

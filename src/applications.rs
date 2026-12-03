@@ -345,13 +345,11 @@ pub fn extract_icon(exe: &Path) -> Option<Vec<u8>> {
 
 #[cfg(target_os = "windows")]
 fn extract_icon_windows(exe: &Path) -> Option<Vec<u8>> {
-    use windows::Win32::UI::Shell::{ExtractIconExW, DestroyIcon};
+    use windows::Win32::UI::Shell::ExtractIconExW;
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, DestroyIcon, ICONINFO};
     use windows::Win32::Graphics::Gdi::{
         GetDC, CreateCompatibleDC, SelectObject, DeleteDC, DeleteObject,
         GetDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CreateCompatibleBitmap, ReleaseDC,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetIconInfo, ICONINFO,
     };
     use windows::core::PCWSTR;
 
@@ -362,13 +360,13 @@ fn extract_icon_windows(exe: &Path) -> Option<Vec<u8>> {
             .chain(std::iter::once(0))
             .collect();
 
-        let mut large = [windows::Win32::UI::WindowsAndMessaging::HICON::default()];
-        let mut small = [windows::Win32::UI::WindowsAndMessaging::HICON::default()];
+        let mut large = windows::Win32::UI::WindowsAndMessaging::HICON::default();
+        let mut small = windows::Win32::UI::WindowsAndMessaging::HICON::default();
         let count = ExtractIconExW(PCWSTR(wide.as_ptr()), 0, Some(&mut large), Some(&mut small), 1);
         if count == 0 {
             return None;
         }
-        let hicon = if !large[0].is_invalid() { large[0] } else { small[0] };
+        let hicon = if !large.is_invalid() { large } else { small };
         if hicon.is_invalid() {
             return None;
         }

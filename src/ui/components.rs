@@ -1,30 +1,24 @@
 // Reusable egui widgets: glass buttons, section headers, icon tiles, badges.
 
-use egui::{Color32, FontId, Painter, Pos2, Rect, Response, RichText, Rounding, Sense, Stroke, Ui, Vec2, Widget};
+use egui::{Color32, FontId, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use super::glass::GlassTheme;
+use super::glass::{r, GlassTheme};
 
 // ── Glass button ──────────────────────────────────────────────────────────────
 
 pub struct GlassButton<'a> {
     label: &'a str,
     accent: bool,
-    icon: Option<&'a str>,
     min_width: f32,
 }
 
 impl<'a> GlassButton<'a> {
     pub fn new(label: &'a str) -> Self {
-        Self { label, accent: false, icon: None, min_width: 80.0 }
+        Self { label, accent: false, min_width: 60.0 }
     }
 
     pub fn accent(mut self) -> Self {
         self.accent = true;
-        self
-    }
-
-    pub fn icon(mut self, icon: &'a str) -> Self {
-        self.icon = Some(icon);
         self
     }
 
@@ -37,23 +31,22 @@ impl<'a> GlassButton<'a> {
         let padding = Vec2::new(16.0, 8.0);
         let font = FontId::proportional(14.0);
         let text_size = ui.fonts(|f| f.layout_no_wrap(self.label.to_string(), font.clone(), theme.text).size());
-        let desired_size = Vec2::new(
+        let desired = Vec2::new(
             (text_size.x + padding.x * 2.0).max(self.min_width),
             text_size.y + padding.y * 2.0,
         );
 
-        let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
+        let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
         if ui.is_rect_visible(rect) {
             let is_hovered = response.hovered();
-            let is_clicked = response.is_pointer_button_down_on();
+            let is_down = response.is_pointer_button_down_on();
             let fill = if self.accent {
-                if is_clicked { theme.accent } else if is_hovered { theme.accent } else { theme.accent_dim }
+                if is_down { theme.accent } else if is_hovered { theme.accent } else { theme.accent_dim }
             } else {
-                if is_clicked { theme.surface_active } else if is_hovered { theme.surface_hover } else { theme.surface }
+                if is_down { theme.surface_active } else if is_hovered { theme.surface_hover } else { theme.surface }
             };
-            let r = Rounding::same(8.0);
-            ui.painter().rect_filled(rect, r, fill);
-            ui.painter().rect_stroke(rect, r, Stroke::new(1.0, theme.border));
+            ui.painter().rect_filled(rect, r(8.0), fill);
+            ui.painter().rect_stroke(rect, r(8.0), (1.0, theme.border), StrokeKind::Outside);
             let text_color = if self.accent { Color32::WHITE } else { theme.text };
             ui.painter().text(
                 rect.center(),
@@ -89,16 +82,14 @@ pub fn kbd_badge(ui: &mut Ui, label: &str, theme: &GlassTheme) {
     let desired = text_size + padding * 2.0;
     let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(rect, Rounding::same(4.0), theme.surface_hover);
-        ui.painter().rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0, theme.border));
+        ui.painter().rect_filled(rect, r(4.0), theme.surface_hover);
+        ui.painter().rect_stroke(rect, r(4.0), (1.0, theme.border), StrokeKind::Outside);
         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, theme.text_muted);
     }
 }
 
 // ── Icon placeholder ──────────────────────────────────────────────────────────
 
-/// Paint a coloured rounded-square icon placeholder (used when no icon image
-/// is available).  Returns the allocated rect.
 pub fn paint_icon_placeholder(
     ui: &mut Ui,
     size: f32,
@@ -108,7 +99,7 @@ pub fn paint_icon_placeholder(
 ) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(rect, Rounding::same(size * 0.22), bg);
+        ui.painter().rect_filled(rect, r(size * 0.22), bg);
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -124,8 +115,8 @@ pub fn paint_icon_placeholder(
 
 pub fn divider(ui: &mut Ui, theme: &GlassTheme) {
     ui.add_space(4.0);
-    let rect = ui.allocate_space(Vec2::new(ui.available_width(), 1.0)).1;
-    ui.painter().rect_filled(rect, Rounding::ZERO, theme.separator);
+    let (_id, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 1.0));
+    ui.painter().rect_filled(rect, egui::Rounding::ZERO, theme.separator);
     ui.add_space(4.0);
 }
 
@@ -153,10 +144,10 @@ impl<'a, T: PartialEq + Clone> TabBar<'a, T> {
                 let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
                 if ui.is_rect_visible(rect) {
                     if is_selected {
-                        ui.painter().rect_filled(rect, Rounding::same(8.0), theme.surface_active);
+                        ui.painter().rect_filled(rect, r(8.0), theme.surface_active);
                         super::glass::paint_accent_underline(ui.painter(), rect, theme.accent);
                     } else if response.hovered() {
-                        ui.painter().rect_filled(rect, Rounding::same(8.0), theme.surface_hover);
+                        ui.painter().rect_filled(rect, r(8.0), theme.surface_hover);
                     }
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *label, font, text_color);
                 }

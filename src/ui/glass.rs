@@ -1,47 +1,38 @@
 // Liquid Glass visual style – colours, paints and custom rendering helpers
 // that give QuickDeck its frosted-glass appearance.
 
-use egui::{Color32, Painter, Rect, Rounding, Stroke, Vec2};
+use egui::{Color32, Painter, Rect, Rounding, Stroke, StrokeKind, Vec2};
+
+/// Helper: uniform rounding from f32.
+pub fn r(v: f32) -> Rounding {
+    let u = v as u8;
+    Rounding { nw: u, ne: u, sw: u, se: u }
+}
 
 // ── Colour palette ────────────────────────────────────────────────────────────
 
-/// All colours derived from a GlassTheme.
 #[derive(Debug, Clone)]
 pub struct GlassTheme {
-    /// Window/panel background (semi-transparent).
     pub bg: Color32,
-    /// Slightly lighter layer for cards / items.
     pub surface: Color32,
-    /// Selected / hovered surface.
     pub surface_hover: Color32,
     pub surface_active: Color32,
-    /// Border highlight along the top/left edge (simulates rim light).
     pub rim_light: Color32,
-    /// Softer outer border.
     pub border: Color32,
-    /// Primary text.
     pub text: Color32,
-    /// Secondary / muted text.
     pub text_muted: Color32,
-    /// User-configured accent colour.
     pub accent: Color32,
-    /// Accent with 60 % opacity – for subtle highlights.
     pub accent_dim: Color32,
-    /// Search bar background.
     pub input_bg: Color32,
-    /// Separator lines.
     pub separator: Color32,
 }
 
 impl GlassTheme {
     pub fn dark(accent: Color32, intensity: f32) -> Self {
-        // intensity 0.0 = opaque dark surface; 1.0 = maximum transparency.
         let alpha = (200.0 - intensity * 80.0).round() as u8;
         let surface_alpha = (alpha as f32 * 0.75) as u8;
-
         let [ar, ag, ab, _] = accent.to_array();
         let accent_dim = Color32::from_rgba_unmultiplied(ar, ag, ab, 100);
-
         Self {
             bg: Color32::from_rgba_unmultiplied(18, 20, 24, alpha),
             surface: Color32::from_rgba_unmultiplied(30, 34, 42, surface_alpha),
@@ -63,7 +54,6 @@ impl GlassTheme {
         let surface_alpha = (alpha as f32 * 0.85) as u8;
         let [ar, ag, ab, _] = accent.to_array();
         let accent_dim = Color32::from_rgba_unmultiplied(ar, ag, ab, 80);
-
         Self {
             bg: Color32::from_rgba_unmultiplied(240, 242, 248, alpha),
             surface: Color32::from_rgba_unmultiplied(255, 255, 255, surface_alpha),
@@ -89,7 +79,8 @@ pub fn apply_glass_visuals(ctx: &egui::Context, theme: &GlassTheme) {
     visuals.window_fill = theme.bg;
     visuals.panel_fill = theme.bg;
     visuals.window_stroke = Stroke::new(1.0, theme.border);
-    visuals.window_rounding = Rounding::same(14.0);
+    // window_rounding lives on the Frame, not Visuals, in egui 0.31.
+    // We control rounding manually in our glass panel paints.
     visuals.widgets.noninteractive.bg_fill = theme.surface;
     visuals.widgets.noninteractive.weak_bg_fill = theme.surface;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, theme.text_muted);
@@ -116,46 +107,39 @@ pub fn apply_glass_visuals(ctx: &egui::Context, theme: &GlassTheme) {
 
 // ── Custom drawing primitives ─────────────────────────────────────────────────
 
-/// Paint a glass panel: filled rect + rim-light top edge + outer border.
 pub fn paint_glass_panel(
     painter: &Painter,
     rect: Rect,
-    rounding: f32,
+    rounding_px: f32,
     theme: &GlassTheme,
     custom_fill: Option<Color32>,
 ) {
-    let r = Rounding::same(rounding);
+    let rnd = r(rounding_px);
     let fill = custom_fill.unwrap_or(theme.surface);
 
     // Shadow – soft dark ring behind the panel.
-    let shadow_rect = rect.expand(4.0);
     painter.rect_filled(
-        shadow_rect,
-        Rounding::same(rounding + 4.0),
+        rect.expand(4.0),
+        r(rounding_px + 4.0),
         Color32::from_black_alpha(60),
     );
 
     // Main fill.
-    painter.rect_filled(rect, r, fill);
+    painter.rect_filled(rect, rnd, fill);
 
     // Rim light – top edge highlight simulating light from above.
-    let rim = Rect::from_min_size(
-        rect.min,
-        Vec2::new(rect.width(), 1.5),
-    );
-    painter.rect_filled(rim, Rounding::same(rounding), theme.rim_light);
+    let rim = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 1.5));
+    painter.rect_filled(rim, r(rounding_px), theme.rim_light);
 
     // Outer border.
-    painter.rect_stroke(rect, r, Stroke::new(1.0, theme.border));
+    painter.rect_stroke(rect, rnd, (1.0, theme.border), StrokeKind::Outside);
 }
 
-/// Paint a subtle horizontal separator.
 pub fn paint_separator(painter: &Painter, rect: Rect, theme: &GlassTheme) {
     let y = rect.center().y;
     painter.hline(rect.min.x..=rect.max.x, y, Stroke::new(1.0, theme.separator));
 }
 
-/// Accent underline for active tab / section.
 pub fn paint_accent_underline(painter: &Painter, rect: Rect, accent: Color32) {
     let y = rect.max.y - 2.0;
     painter.hline(rect.min.x + 6.0..=rect.max.x - 6.0, y, Stroke::new(2.5, accent));

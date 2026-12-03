@@ -10,19 +10,13 @@ use tray_icon::{
     TrayIcon, TrayIconBuilder,
 };
 
-// ── Menu item IDs ─────────────────────────────────────────────────────────────
-
-pub struct TrayMenuIds {
-    pub open: u32,
-    pub settings: u32,
-    pub startup: u32,
-    pub reload: u32,
-    pub exit: u32,
-}
-
 pub struct TrayManager {
     _tray: TrayIcon,
-    pub menu_ids: TrayMenuIds,
+    // Store item IDs as strings (tray-icon 0.19 uses String-based menu IDs).
+    open_id: String,
+    settings_id: String,
+    reload_id: String,
+    exit_id: String,
     pub open_requested: Arc<AtomicBool>,
     pub settings_requested: Arc<AtomicBool>,
     pub reload_requested: Arc<AtomicBool>,
@@ -39,13 +33,12 @@ impl TrayManager {
         let reload_item = MenuItem::new("Reload Configuration", true, None);
         let exit_item = MenuItem::new("Exit QuickDeck", true, None);
 
-        let menu_ids = TrayMenuIds {
-            open: open_item.id().0,
-            settings: settings_item.id().0,
-            startup: startup_item.id().0,
-            reload: reload_item.id().0,
-            exit: exit_item.id().0,
-        };
+        // Capture IDs before moving items into the menu.
+        let open_id = open_item.id().0.clone();
+        let settings_id = settings_item.id().0.clone();
+        let _startup_id = startup_item.id().0.clone();
+        let reload_id = reload_item.id().0.clone();
+        let exit_id = exit_item.id().0.clone();
 
         let menu = Menu::new();
         let _ = menu.append_items(&[
@@ -72,32 +65,28 @@ impl TrayManager {
 
         // Spawn a thread to route tray menu events to the atomic flags.
         {
-            let open = open_requested.clone();
-            let settings = settings_requested.clone();
-            let reload = reload_requested.clone();
-            let exit = exit_requested.clone();
-            let ids = TrayMenuIds {
-                open: menu_ids.open,
-                settings: menu_ids.settings,
-                startup: menu_ids.startup,
-                reload: menu_ids.reload,
-                exit: menu_ids.exit,
-            };
+            let open_flag = open_requested.clone();
+            let settings_flag = settings_requested.clone();
+            let reload_flag = reload_requested.clone();
+            let exit_flag = exit_requested.clone();
+            let open_id2 = open_id.clone();
+            let settings_id2 = settings_id.clone();
+            let reload_id2 = reload_id.clone();
+            let exit_id2 = exit_id.clone();
             std::thread::spawn(move || {
                 let receiver = MenuEvent::receiver();
                 loop {
                     if let Ok(event) = receiver.recv() {
-                        let id = event.id.0;
-                        if id == ids.open {
-                            open.store(true, Ordering::Relaxed);
-                        } else if id == ids.settings {
-                            settings.store(true, Ordering::Relaxed);
-                        } else if id == ids.reload {
-                            reload.store(true, Ordering::Relaxed);
-                        } else if id == ids.exit {
-                            exit.store(true, Ordering::Relaxed);
+                        let id = &event.id.0;
+                        if *id == open_id2 {
+                            open_flag.store(true, Ordering::Relaxed);
+                        } else if *id == settings_id2 {
+                            settings_flag.store(true, Ordering::Relaxed);
+                        } else if *id == reload_id2 {
+                            reload_flag.store(true, Ordering::Relaxed);
+                        } else if *id == exit_id2 {
+                            exit_flag.store(true, Ordering::Relaxed);
                         }
-                        // "startup" toggle is handled in the app loop
                     }
                 }
             });
@@ -105,7 +94,10 @@ impl TrayManager {
 
         Ok(Self {
             _tray: tray,
-            menu_ids,
+            open_id,
+            settings_id,
+            reload_id,
+            exit_id,
             open_requested,
             settings_requested,
             reload_requested,
@@ -114,34 +106,22 @@ impl TrayManager {
     }
 
     pub fn consume_open(&self) -> bool {
-        self.open_requested
-            .compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+        self.open_requested.compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
-
     pub fn consume_settings(&self) -> bool {
-        self.settings_requested
-            .compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+        self.settings_requested.compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
-
     pub fn consume_reload(&self) -> bool {
-        self.reload_requested
-            .compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+        self.reload_requested.compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
-
     pub fn consume_exit(&self) -> bool {
-        self.exit_requested
-            .compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+        self.exit_requested.compare_exchange(true, false, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
 }
 
 // ── Icon loading ──────────────────────────────────────────────────────────────
 
 fn load_tray_icon() -> tray_icon::Icon {
-    // Try to load the bundled icon; fall back to a generated placeholder.
     if let Ok(bytes) = std::fs::read("assets/icons/quickdeck.ico") {
         if let Ok(img) = image::load_from_memory(&bytes) {
             let rgba = img.to_rgba8();
@@ -151,11 +131,8 @@ fn load_tray_icon() -> tray_icon::Icon {
             }
         }
     }
-
     // Fallback: 16×16 blue square.
     let size = 16u32;
-    let pixels: Vec<u8> = (0..size * size)
-        .flat_map(|_| [100u8, 160, 240, 255])
-        .collect();
+    let pixels: Vec<u8> = (0..size * size).flat_map(|_| [100u8, 160, 240, 255]).collect();
     tray_icon::Icon::from_rgba(pixels, size, size).expect("valid placeholder icon")
 }

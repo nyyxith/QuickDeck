@@ -31,7 +31,7 @@ pub fn init_com() {}
 #[cfg(target_os = "windows")]
 pub fn apply_backdrop(hwnd: *mut std::ffi::c_void) {
     unsafe {
-        let hwnd = HWND(hwnd as isize);
+        let hwnd = HWND(hwnd);
 
         // Enable immersive dark title bar.
         let dark: u32 = 1;
@@ -51,8 +51,6 @@ pub fn apply_backdrop(hwnd: *mut std::ffi::c_void) {
             std::mem::size_of::<u32>() as u32,
         );
 
-        // Attempt Mica (Windows 11 Build 22000+).
-        // DWMWA_SYSTEMBACKDROP_TYPE = 38, DWMSBT_MAINWINDOW = 2 (Mica).
         apply_mica_or_acrylic(hwnd);
     }
 }
@@ -60,23 +58,25 @@ pub fn apply_backdrop(hwnd: *mut std::ffi::c_void) {
 #[cfg(target_os = "windows")]
 unsafe fn apply_mica_or_acrylic(hwnd: HWND) {
     // DWMWA_SYSTEMBACKDROP_TYPE (38) + DWMSBT_MAINWINDOW (2) = Mica.
-    // Available on Windows 11 22H2+.
-    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    // DWMSBT_TRANSIENTWINDOW (3) = Acrylic for transient popups.
+    const DWMWA_SYSTEMBACKDROP_TYPE: i32 = 38;
     const DWMSBT_MAINWINDOW: u32 = 2;
-    const DWMSBT_TRANSIENTWINDOW: u32 = 3; // Acrylic for transient popups.
+    const DWMSBT_TRANSIENTWINDOW: u32 = 3;
 
-    // Try Mica first.
+    let attr = windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(DWMWA_SYSTEMBACKDROP_TYPE);
+
+    // Try Mica first (Windows 11 22H2+).
     let r = DwmSetWindowAttribute(
         hwnd,
-        windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(DWMWA_SYSTEMBACKDROP_TYPE),
+        attr,
         &DWMSBT_MAINWINDOW as *const _ as *const _,
         std::mem::size_of::<u32>() as u32,
     );
     if r.is_err() {
-        // Acrylic fallback for Windows 10 / older 11 builds.
+        // Acrylic fallback.
         let _ = DwmSetWindowAttribute(
             hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(DWMWA_SYSTEMBACKDROP_TYPE),
+            attr,
             &DWMSBT_TRANSIENTWINDOW as *const _ as *const _,
             std::mem::size_of::<u32>() as u32,
         );
@@ -136,7 +136,6 @@ pub fn set_startup(_enabled: bool) -> anyhow::Result<()> {
     anyhow::bail!("Startup management is Windows-only");
 }
 
-/// Query whether the startup registry value exists.
 #[cfg(target_os = "windows")]
 pub fn startup_enabled() -> bool {
     use winapi::um::winreg::{RegOpenKeyExA, RegQueryValueExA, HKEY_CURRENT_USER};
@@ -152,13 +151,19 @@ pub fn startup_enabled() -> bool {
         Ok(s) => s,
         Err(_) => return false,
     };
-
     unsafe {
         let mut hkey = ptr::null_mut();
         if RegOpenKeyExA(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
             return false;
         }
-        let result = RegQueryValueExA(hkey, value_name.as_ptr(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let result = RegQueryValueExA(
+            hkey,
+            value_name.as_ptr(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
         winapi::um::winreg::RegCloseKey(hkey);
         result == 0
     }

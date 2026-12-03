@@ -1,22 +1,22 @@
 // Launcher panel – shows search results, recent launches and favourites,
 // and handles keyboard navigation between entries.
 
-use egui::{Color32, FontId, Key, Pos2, Rect, Rounding, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use std::collections::HashMap;
 
-use crate::applications::AppEntry;
-use crate::database::{RecentLaunch, WebsiteShortcut};
-use super::glass::GlassTheme;
+use super::glass::{r, GlassTheme};
+use super::components::{kbd_badge, paint_icon_placeholder};
 
 // ── Result items ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LauncherItem {
-    App(String),   // app.id
-    Website(i64),  // website.id
+    App(String),
+    Website(i64),
     Command(String),
 }
 
+#[derive(Debug, Clone)]
 pub struct LauncherEntry {
     pub item: LauncherItem,
     pub display_name: String,
@@ -25,15 +25,11 @@ pub struct LauncherEntry {
     pub is_favourite: bool,
 }
 
-// ── Texture cache ─────────────────────────────────────────────────────────────
-
-type TextureCache = HashMap<String, egui::TextureHandle>;
-
 // ── Launcher panel ────────────────────────────────────────────────────────────
 
 pub struct LauncherPanel {
     pub selected_index: usize,
-    texture_cache: TextureCache,
+    texture_cache: HashMap<String, egui::TextureHandle>,
 }
 
 impl LauncherPanel {
@@ -48,17 +44,17 @@ impl LauncherPanel {
         ui: &mut Ui,
         entries: &[LauncherEntry],
         theme: &GlassTheme,
-        animations_enabled: bool,
+        _animations_enabled: bool,
     ) -> Option<usize> {
         if entries.is_empty() {
             self.show_empty_state(ui, theme);
             return None;
         }
 
-        // Keyboard navigation.
-        let mut activated = None;
+        let mut activated: Option<usize> = None;
         let len = entries.len();
 
+        // Keyboard navigation.
         ui.input(|i| {
             if i.key_pressed(Key::ArrowDown) {
                 self.selected_index = (self.selected_index + 1).min(len.saturating_sub(1));
@@ -66,21 +62,24 @@ impl LauncherPanel {
             if i.key_pressed(Key::ArrowUp) {
                 self.selected_index = self.selected_index.saturating_sub(1);
             }
-            if i.key_pressed(Key::Enter) {
-                activated = Some(self.selected_index);
-            }
         });
 
         self.selected_index = self.selected_index.min(len.saturating_sub(1));
 
+        // Enter pressed while the list is focused.
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        if enter {
+            activated = Some(self.selected_index);
+        }
+
         egui::ScrollArea::vertical()
-            .id_source("launcher_scroll")
+            .id_salt("launcher_scroll")
             .max_height(380.0)
             .show(ui, |ui| {
                 for (idx, entry) in entries.iter().enumerate() {
                     let is_selected = idx == self.selected_index;
-                    if let Some(activated_idx) = self.show_entry(ui, entry, is_selected, theme, idx) {
-                        activated = Some(activated_idx);
+                    if let Some(act) = self.show_entry(ui, entry, is_selected, theme, idx) {
+                        activated = Some(act);
                     }
                 }
             });
@@ -110,14 +109,15 @@ impl LauncherPanel {
             };
 
             if fill != Color32::TRANSPARENT {
-                ui.painter().rect_filled(rect, Rounding::same(10.0), fill);
+                ui.painter().rect_filled(rect, r(10.0), fill);
             }
 
             if is_selected {
                 ui.painter().rect_stroke(
                     rect,
-                    Rounding::same(10.0),
-                    Stroke::new(1.0, theme.accent_dim),
+                    r(10.0),
+                    (1.0, theme.accent_dim),
+                    StrokeKind::Outside,
                 );
             }
 
@@ -131,18 +131,16 @@ impl LauncherPanel {
 
             // Text area.
             let text_x = icon_rect.max.x + 12.0;
-            let name_pos = Pos2::new(text_x, rect.min.y + 10.0);
             ui.painter().text(
-                name_pos,
+                Pos2::new(text_x, rect.min.y + 10.0),
                 egui::Align2::LEFT_TOP,
                 &entry.display_name,
                 FontId::proportional(14.5),
                 theme.text,
             );
             if !entry.subtitle.is_empty() {
-                let sub_pos = Pos2::new(text_x, rect.min.y + 28.0);
                 ui.painter().text(
-                    sub_pos,
+                    Pos2::new(text_x, rect.min.y + 28.0),
                     egui::Align2::LEFT_TOP,
                     &entry.subtitle,
                     FontId::proportional(11.5),
@@ -160,27 +158,10 @@ impl LauncherPanel {
                     theme.accent,
                 );
             }
-
-            // Keyboard shortcut hint on selected item.
-            if is_selected {
-                super::components::kbd_badge(
-                    &mut ui.child_ui(
-                        Rect::from_min_size(
-                            Pos2::new(rect.max.x - 60.0, rect.center().y - 10.0),
-                            Vec2::new(50.0, 20.0),
-                        ),
-                        egui::Layout::right_to_left(egui::Align::Center),
-                    ),
-                    "↵ open",
-                    theme,
-                );
-            }
         }
 
-        if response.clicked() || (is_selected && ui.input(|i| i.key_pressed(Key::Enter))) {
-            if response.clicked() {
-                self.selected_index = idx;
-            }
+        if response.clicked() {
+            self.selected_index = idx;
             Some(idx)
         } else {
             None
@@ -194,6 +175,7 @@ impl LauncherPanel {
                 LauncherItem::Website(id) => format!("web_{}", id),
                 LauncherItem::Command(id) => format!("cmd_{}", id),
             };
+            let name = entry.display_name.clone();
             let tex = self.texture_cache.entry(key).or_insert_with(|| {
                 let image = image::load_from_memory(icon_bytes)
                     .unwrap_or_else(|_| image::DynamicImage::new_rgba8(1, 1));
@@ -203,11 +185,8 @@ impl LauncherPanel {
                     .chunks_exact(4)
                     .map(|p| egui::Color32::from_rgba_unmultiplied(p[0], p[1], p[2], p[3]))
                     .collect();
-                let color_image = egui::ColorImage {
-                    size: [w as usize, h as usize],
-                    pixels,
-                };
-                ui.ctx().load_texture(&entry.display_name, color_image, egui::TextureOptions::LINEAR)
+                let color_image = egui::ColorImage { size: [w as usize, h as usize], pixels };
+                ui.ctx().load_texture(&name, color_image, egui::TextureOptions::LINEAR)
             });
             ui.painter().image(
                 tex.id(),
@@ -221,8 +200,10 @@ impl LauncherPanel {
         // Fallback coloured placeholder.
         let letter = entry.display_name.chars().next().unwrap_or('?');
         let hue = (letter as u32 % 12) as f32 / 12.0;
-        let bg = hue_to_color(hue, 0.5, theme);
-        super::components::paint_icon_placeholder(ui, rect.width(), letter, bg, Color32::WHITE);
+        let bg = hue_to_color(hue);
+        // paint_icon_placeholder needs a child UI anchored to `rect`.
+        let mut child = ui.child_ui(rect, egui::Layout::centered_and_justified(egui::Direction::TopDown), None);
+        paint_icon_placeholder(&mut child, rect.width(), letter, bg, Color32::WHITE);
     }
 
     fn show_empty_state(&self, ui: &mut Ui, theme: &GlassTheme) {
@@ -238,23 +219,21 @@ impl LauncherPanel {
     }
 }
 
-/// Map a hue (0–1) to a low-saturation glass-compatible colour.
-fn hue_to_color(hue: f32, _sat: f32, theme: &GlassTheme) -> Color32 {
+fn hue_to_color(hue: f32) -> Color32 {
     let h = hue * 6.0;
     let i = h as u32;
     let f = h - i as f32;
-    let (r, g, b) = match i % 6 {
-        0 => (1.0, f, 0.0),
+    let (rv, gv, bv) = match i % 6 {
+        0 => (1.0f32, f, 0.0f32),
         1 => (1.0 - f, 1.0, 0.0),
         2 => (0.0, 1.0, f),
         3 => (0.0, 1.0 - f, 1.0),
         4 => (f, 0.0, 1.0),
         _ => (1.0, 0.0, 1.0 - f),
     };
-    // Desaturate / darken for the glass look.
     Color32::from_rgb(
-        (r * 80.0 + 40.0) as u8,
-        (g * 80.0 + 40.0) as u8,
-        (b * 80.0 + 40.0) as u8,
+        (rv * 80.0 + 40.0) as u8,
+        (gv * 80.0 + 40.0) as u8,
+        (bv * 80.0 + 40.0) as u8,
     )
 }

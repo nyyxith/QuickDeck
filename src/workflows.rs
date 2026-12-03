@@ -145,7 +145,7 @@ pub fn load_workflows_from_db(conn: &rusqlite::Connection) -> Vec<Workflow> {
         Ok(s) => s,
         Err(_) => return vec![],
     };
-    stmt.query_map([], |row| {
+    let rows = stmt.query_map([], |row| {
         let steps_json: String = row.get(3)?;
         let actions: Vec<WorkflowAction> =
             serde_json::from_str(&steps_json).unwrap_or_default();
@@ -155,10 +155,11 @@ pub fn load_workflows_from_db(conn: &rusqlite::Connection) -> Vec<Workflow> {
             description: row.get(2).unwrap_or_default(),
             actions,
         })
-    })
-    .unwrap_or_else(|_| Box::new(std::iter::empty()))
-    .filter_map(|r| r.ok())
-    .collect()
+    });
+    match rows {
+        Ok(mapped) => mapped.filter_map(|r| r.ok()).collect(),
+        Err(_) => vec![],
+    }
 }
 
 pub fn save_workflow(conn: &rusqlite::Connection, wf: &Workflow) -> anyhow::Result<i64> {
